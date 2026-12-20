@@ -1,0 +1,64 @@
+name: Build portable app
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      bundle_chromium:
+        description: "Bundle ungoogled-chromium in the zip"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build exe
+        run: |
+          pip install pyinstaller
+          pyinstaller --onefile --windowed --name ChromiumProfiles chromium_profiles.py
+
+      - name: Assemble portable folder
+        shell: bash
+        run: |
+          mkdir -p dist/ChromiumProfiles/browser
+          cp dist/ChromiumProfiles.exe dist/ChromiumProfiles/
+          cp README.md dist/ChromiumProfiles/
+          echo "Put a portable Chromium here if none was bundled." > dist/ChromiumProfiles/browser/PUT_CHROMIUM_HERE.txt
+
+      - name: Download portable Chromium
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.bundle_chromium }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo ungoogled-software/ungoogled-chromium-windows \
+            --pattern "ungoogled-chromium_*_windows_x64.zip" --dir dl
+          7z x dl/*.zip -odist/ChromiumProfiles/browser -y
+
+      - name: Zip
+        shell: bash
+        run: |
+          cd dist
+          7z a ../ChromiumProfiles-portable.zip ChromiumProfiles
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChromiumProfiles-portable
+          path: ChromiumProfiles-portable.zip
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ChromiumProfiles-portable.zip
